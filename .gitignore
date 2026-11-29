@@ -1,0 +1,14 @@
+# Fotos pessoais: ficam fora do GitHub (o app guarda as fotos no Firebase, com login)
+fotos/
+
+# Protótipos de revisão
+prototipo.html
+dezembro.html
+
+# Sistema
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Clone vazio criado a parte
+nossas-metas/
