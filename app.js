@@ -45,8 +45,7 @@ if (configured){
 const now0 = new Date();
 const S = {
   uid: null, profiles: {}, goals: [], photos: {},
-  y: now0.getFullYear(), m: now0.getMonth(),
-  profilesLoaded: false
+  y: now0.getFullYear(), m: now0.getMonth()
 };
 let unsubs = [], goalsUnsub = null, onboardingShown = false;
 
@@ -161,13 +160,19 @@ class Spring {
 const project = (v, d = .998) => (v / 1000) * d / (1 - d);
 const rubber = (o, dim, c = .55) => (o * dim * c) / (dim + c * Math.abs(o));
 
-/* ================= writes ================= */
-const fail = e => { console.error(e); toast("Não deu para salvar. Tente de novo."); };
+/* ================= writes + error reporting ================= */
+const fail = e => {
+  console.error(e);
+  toast(e && e.code === "permission-denied" ? "Sem permissão. Confira os e-mails nas regras do Firestore." : "Não deu para salvar. Tente de novo.");
+};
+// Any unexpected error shows up on screen instead of silently freezing a button.
+addEventListener("error", e => { console.error(e.error || e.message); toast("Algo deu errado. Feche e abra o app de novo."); });
+addEventListener("unhandledrejection", e => { console.error(e.reason); });
 const goalRef = id => doc(db, "goals", id);
 function localGoal(id){ return S.goals.find(g => g.id === id); }
 
 /* ================= METAS ================= */
-let selWeek = 1;
+let selWeek = 1, chipsScrolledTo = "";
 
 function goalCard(g){
   const done = isDone(g), [a] = range(g), t = todayIdx(), future = a > t;
@@ -208,7 +213,10 @@ function renderMetas(){
     btn.addEventListener("click", () => { selWeek = w; renderMetas(); });
     chips.appendChild(btn);
   });
-  requestAnimationFrame(() => { const on = chips.querySelector(".on"); if (on) chips.scrollTo({left: on.offsetLeft - 20, behavior: reduce ? "auto" : "smooth"}); });
+  if (chipsScrolledTo !== `${ym()}:${selWeek}`){
+    chipsScrolledTo = `${ym()}:${selWeek}`;
+    requestAnimationFrame(() => { const on = chips.querySelector(".on"); if (on) chips.scrollTo({left: on.offsetLeft - 20, behavior: reduce ? "auto" : "smooth"}); });
+  }
 
   const wg = owner => sortGoals(S.goals.filter(g => g.owner === owner && g.period === "w" && g.week === selWeek));
   const pu = partnerUid();
@@ -462,7 +470,7 @@ function openLog(id){
   let day = last;
   const body = document.createElement("div"); body.style.cssText = "display:flex;flex-direction:column;gap:18px";
   body.innerHTML = `
-    ${g.target > 1 ? `<div class="fld"><span class="fl">Quanto você fez?</span><div class="amt"><button type="button" id="am-">−</button><input id="am" inputmode="decimal" value="${fmtN(amount)}"><button type="button" id="am+">+</button><span class="u">${g.unit === "R$" ? "reais" : esc(g.unit)}</span></div></div>` : ""}
+    ${g.target > 1 ? `<div class="fld"><span class="fl">Quanto você fez?</span><div class="amt"><button type="button" id="am-minus" aria-label="Menos">−</button><input id="am" inputmode="decimal" value="${fmtN(amount)}"><button type="button" id="am-plus" aria-label="Mais">+</button><span class="u">${g.unit === "R$" ? "reais" : esc(g.unit)}</span></div></div>` : ""}
     <div class="fld"><span class="fl">Em qual dia?</span><div class="days" id="days"></div></div>
     <div class="fld"><label for="note">O que foi feito? <span style="color:var(--ink-3);font-weight:500">(opcional)</span></label><input class="tinput" id="note" maxlength="60" placeholder="${g.unit === "páginas" ? "Ex.: capítulos 3 e 4" : g.unit === "km" ? "Ex.: 5 km no parque" : "Ex.: treino de pernas"}"></div>
     <button class="cta col" type="button" id="log-save">registrar</button>`;
@@ -479,12 +487,12 @@ function openLog(id){
   const parse = () => { const n = parseFloat(String(am.value).replace(/\./g, "").replace(",", ".")); return isFinite(n) && n > 0 ? n : 0; };
   if (am){
     const step = g.unit === "páginas" ? 5 : g.unit === "R$" ? 50 : 1;
-    body.querySelector("#am-").addEventListener("click", () => { am.value = fmtN(Math.max(step, parse() - step)); });
-    body.querySelector("#am+").addEventListener("click", () => { am.value = fmtN(parse() + step); anim(am, [{transform: "scale(1.08)"}, {transform: "none"}], BOUNCY); });
+    body.querySelector("#am-minus").addEventListener("click", () => { am.value = fmtN(Math.max(step, parse() - step)); });
+    body.querySelector("#am-plus").addEventListener("click", () => { am.value = fmtN(parse() + step); anim(am, [{transform: "scale(1.08)"}, {transform: "none"}], BOUNCY); });
   }
   body.querySelector("#log-save").addEventListener("click", () => {
     const n = am ? parse() : 1;
-    if (!n){ am.classList.add("bad"); am.focus(); return; }
+    if (!n){ am.classList.add("bad"); am.scrollIntoView({block: "center"}); am.focus(); return; }
     const wasDone = isDone(g), before = Math.min(100, sum(g) / g.target * 100);
     const log = {id: newId(), day, amount: n, note: body.querySelector("#note").value.trim().slice(0, 60), by: S.uid, at: Date.now()};
     g.logs = [...(g.logs || []), log];
@@ -561,7 +569,7 @@ function openForm(g, preset = {}){
     <div class="fld"><label for="f-title">O que vai fazer?</label><input class="tinput" id="f-title" maxlength="40" placeholder="Ex.: ler 50 páginas" value="${esc(f.title)}"><div class="ferr" id="f-err"></div></div>
     <div class="fld"><span class="fl">De quem é a meta?</span><div class="who-pick" id="f-who">${[S.uid, CASAL].map(o => `<button type="button" data-o="${keyOf(o)}" data-owner="${o}">${avatar(o, 28)}${o === CASAL ? "Do casal" : "Minha"}</button>`).join("")}</div></div>
     <div class="fld"><span class="fl">Para quando?</span><div class="opts" id="f-period">${weekOpts.map(o => `<button type="button" class="opt" data-w="${o.w}">${o.label} · ${o.sub}</button>`).join("")}<button type="button" class="opt" data-w="m">Mês todo</button></div></div>
-    <div class="fld"><span class="fl">Quanto?</span><div class="amt"><button type="button" id="t-">−</button><input id="f-target" inputmode="decimal" value="${fmtN(f.target)}"><button type="button" id="t+">+</button></div><div class="opts" id="f-unit">${UNITS.map(u => `<button type="button" class="opt" data-u="${u}">${u}</button>`).join("")}</div></div>
+    <div class="fld"><span class="fl">Quanto?</span><div class="amt"><button type="button" id="t-minus" aria-label="Menos">−</button><input id="f-target" inputmode="decimal" value="${fmtN(f.target)}"><button type="button" id="t-plus" aria-label="Mais">+</button></div><div class="opts" id="f-unit">${UNITS.map(u => `<button type="button" class="opt" data-u="${u}">${u}</button>`).join("")}</div></div>
     <div class="fld"><span class="fl">Área</span><div class="opts" id="f-area">${Object.entries(AREAS).map(([k, a]) => `<button type="button" class="opt area-o" data-a="${k}" style="${areaStyle(k)}">${a.label}</button>`).join("")}</div></div>
     <button class="cta col" type="button" id="f-save">${editing ? "salvar alterações" : "criar meta"}</button>`;
   openSheet(keyOf(f.owner), `<div class="eyebrow">${editing ? "editar meta" : `nova meta · ${MONTHS[S.m]}`}</div><h2>${editing ? esc(g.title) : "o que vem <em>aí</em>?"}</h2>`, body);
@@ -579,16 +587,17 @@ function openForm(g, preset = {}){
   body.querySelectorAll("#f-unit .opt").forEach(b => b.addEventListener("click", () => { f.unit = b.dataset.u; paint(); pop(b); }));
   body.querySelectorAll("#f-area .opt").forEach(b => b.addEventListener("click", () => { f.area = b.dataset.a; paint(); pop(b); }));
   const ti = body.querySelector("#f-target");
+  ti.addEventListener("input", () => ti.classList.remove("bad"));
   const pt = () => { const n = parseFloat(String(ti.value).replace(/\./g, "").replace(",", ".")); return isFinite(n) && n > 0 ? n : 0; };
   const stepOf = () => f.unit === "páginas" ? 10 : f.unit === "R$" ? 50 : 1;
-  body.querySelector("#t-").addEventListener("click", () => { ti.value = fmtN(Math.max(1, pt() - stepOf())); });
-  body.querySelector("#t+").addEventListener("click", () => { ti.value = fmtN(pt() + stepOf()); anim(ti, [{transform: "scale(1.08)"}, {transform: "none"}], BOUNCY); });
+  body.querySelector("#t-minus").addEventListener("click", () => { ti.value = fmtN(Math.max(1, pt() - stepOf())); });
+  body.querySelector("#t-plus").addEventListener("click", () => { ti.value = fmtN(pt() + stepOf()); anim(ti, [{transform: "scale(1.08)"}, {transform: "none"}], BOUNCY); });
   const title = body.querySelector("#f-title");
   title.addEventListener("input", () => { title.classList.remove("bad"); $("f-err").textContent = ""; });
   body.querySelector("#f-save").addEventListener("click", () => {
     const tt = title.value.trim(), n = pt();
-    if (!tt){ title.classList.add("bad"); $("f-err").textContent = "Dê um nome para a meta."; title.focus(); return; }
-    if (!n){ ti.classList.add("bad"); return; }
+    if (!tt){ title.classList.add("bad"); $("f-err").textContent = "Dê um nome para a meta."; title.scrollIntoView({block: "center", behavior: reduce ? "auto" : "smooth"}); title.focus(); return; }
+    if (!n){ ti.classList.add("bad"); ti.scrollIntoView({block: "center", behavior: reduce ? "auto" : "smooth"}); return; }
     const fields = {owner: f.owner, title: tt.slice(0, 40), area: f.area, period: f.period, week: f.period === "m" ? null : f.week, target: n, unit: f.unit};
     if (editing){
       Object.assign(g, fields);
@@ -634,8 +643,9 @@ async function resizedPhoto(file, max = 1100){
 }
 function pickFile(){
   return new Promise(resolve => {
-    const inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*";
-    inp.addEventListener("change", () => resolve(inp.files && inp.files[0] || null));
+    const inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*"; inp.hidden = true;
+    document.body.appendChild(inp);
+    inp.addEventListener("change", () => { resolve(inp.files && inp.files[0] || null); inp.remove(); });
     inp.click();
   });
 }
@@ -842,7 +852,7 @@ function subscribeGoals(){
 function startData(){
   unsubs.push(onSnapshot(collection(db, "profiles"), snap => {
     const p = {}; snap.docs.forEach(d => p[d.id] = d.data());
-    S.profiles = p; S.profilesLoaded = true;
+    S.profiles = p;
     renderAll();
     if (!onboardingShown && !(p[S.uid] && p[S.uid].name && p[S.uid].color) && !snap.metadata.fromCache) openOnboarding();
   }, err => { console.error(err); toast("Sua conta não tem acesso a este app."); }));
@@ -913,7 +923,7 @@ if (!configured){
 } else {
   onAuthStateChanged(auth, user => {
     stopData();
-    if (closeSheet && sheetOpen) closeSheet();
+    if (sheetOpen) closeSheet();
     if (!user){ S.uid = null; S.profiles = {}; S.goals = []; S.photos = {}; onboardingShown = false; showLogin(); return; }
     S.uid = user.uid;
     startData();
