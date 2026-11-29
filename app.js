@@ -42,11 +42,7 @@ if (configured){
 }
 
 /* ================= state ================= */
-const now0 = new Date();
-const S = {
-  uid: null, profiles: {}, goals: [], photos: {},
-  y: now0.getFullYear(), m: now0.getMonth()
-};
+const S = {uid: null, profiles: {}, goals: [], photos: {}};
 let unsubs = [], goalsUnsub = null, onboardingShown = false;
 
 /* ================= helpers ================= */
@@ -54,29 +50,23 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const photoOk = src => typeof src === "string" && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(src);
-const ym = () => `${S.y}-${S.m + 1}`;
+const ym = () => "2026-12";
 const newId = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 
-function monthInfo(y = S.y, m = S.m){
-  const days = new Date(y, m + 1, 0).getDate();
-  let weeks = [], start = 1;
-  for (let d = 1; d <= days; d++){
-    if (new Date(y, m, d).getDay() === 0 || d === days){ weeks.push([start, d]); start = d + 1; }
-  }
-  if (weeks.length > 1 && weeks[0][1] - weeks[0][0] < 2){ weeks[1][0] = 1; weeks.shift(); }
-  const l = weeks.length;
-  if (l > 1 && weeks[l-1][1] - weeks[l-1][0] < 2){ weeks[l-2][1] = weeks[l-1][1]; weeks.pop(); }
-  return {days, weeks};
-}
-const WEEKS = () => monthInfo().weeks;
-function todayIdx(){ // day of the viewed month that is "today": 0 = month not started, days+1 = month over
-  const n = new Date();
-  if (n.getFullYear() === S.y && n.getMonth() === S.m) return n.getDate();
-  return (n.getFullYear() < S.y || (n.getFullYear() === S.y && n.getMonth() < S.m)) ? 0 : monthInfo().days + 1;
+// The challenge runs on a fixed calendar. Days are numbered from December:
+// day 0 = Monday 30 Nov 2026 (start of week 1), day 31 = 31 Dec 2026. Weeks run Monday to Sunday.
+const FIRST = 0, LAST = 31;
+const WEEK_RANGES = [[0, 6], [7, 13], [14, 20], [21, 27], [28, 31]];
+const WEEKS = () => WEEK_RANGES;
+const inChallenge = t => t >= FIRST && t <= LAST;
+function todayIdx(){ // -1 = not started yet, LAST + 1 = over
+  const n = new Date(), today = new Date(n.getFullYear(), n.getMonth(), n.getDate());
+  const d = Math.round((today - new Date(2026, 11, 0)) / 864e5);
+  return d < FIRST ? -1 : d > LAST ? LAST + 1 : d;
 }
 const weekOf = d => WEEKS().findIndex(([a,b]) => d >= a && d <= b);
-const curWeek = () => { const t = todayIdx(), w = WEEKS(); if (t === 0) return 0; if (t > monthInfo().days) return w.length - 1; return weekOf(t); };
-const range = g => g.period === "m" ? [1, monthInfo().days] : (WEEKS()[g.week - 1] || [1, monthInfo().days]);
+const curWeek = () => { const t = todayIdx(); return t < FIRST ? 0 : t > LAST ? WEEKS().length - 1 : weekOf(t); };
+const range = g => g.period === "m" ? [FIRST, LAST] : (WEEKS()[g.week - 1] || [FIRST, LAST]);
 
 const partnerUid = () => Object.keys(S.profiles).find(u => u !== S.uid) || null;
 const keyOf = uid => uid === CASAL ? "c" : (S.profiles[uid]?.color || (uid === S.uid ? (S.profiles[partnerUid()]?.color === "g" ? "p" : "g") : (myKey() === "g" ? "p" : "g")));
@@ -88,7 +78,7 @@ const ownerOrder = () => [S.uid, partnerUid() || "__partner", CASAL];
 const canEdit = g => g.owner === S.uid || g.owner === CASAL;
 const sum = g => (g.logs || []).reduce((n, l) => n + (+l.amount || 0), 0);
 const isDone = g => sum(g) >= g.target;
-const dateOf = d => new Date(S.y, S.m, d);
+const dateOf = d => new Date(2026, 11, d); // day 0 resolves to 30 Nov
 const fmtN = n => (Math.round(n * 10) / 10).toLocaleString("pt-BR");
 function fmtAmt(n, unit){
   if (unit === "R$") return "R$ " + fmtN(n);
@@ -96,9 +86,12 @@ function fmtAmt(n, unit){
   return n === 1 && sing[unit] ? `1 ${sing[unit]}` : `${fmtN(n)} ${unit}`;
 }
 const progText = g => g.unit === "R$" ? `R$ ${fmtN(sum(g))} de ${fmtN(g.target)}` : g.unit === "vezes" ? `${fmtN(sum(g))} de ${fmtN(g.target)}` : `${fmtN(sum(g))} de ${fmtAmt(g.target, g.unit)}`;
-const mshort = () => MONTHS[S.m].slice(0, 3);
-const dateShort = d => `${DOW[dateOf(d).getDay()]}, ${d} ${mshort()}`;
-const dateLong = d => `${DOWL[dateOf(d).getDay()]}, ${d} de ${MONTHS[S.m]}`;
+const dayNum = d => dateOf(d).getDate();
+const monName = d => MONTHS[dateOf(d).getMonth()];
+const dateShort = d => `${DOW[dateOf(d).getDay()]}, ${dayNum(d)} ${monName(d).slice(0, 3)}`;
+const dateLong = d => `${DOWL[dateOf(d).getDay()]}, ${dayNum(d)} de ${monName(d)}`;
+const rangeShort = (a, b) => a === FIRST ? `${dayNum(a)} nov–${b} dez` : `${a}–${b} dez`;
+const rangeLong = (a, b) => a === FIRST ? `${dayNum(a)} de novembro a ${b} de dezembro` : `${a} a ${b} de dezembro`;
 const completedOn = g => { let s = 0; for (const l of [...(g.logs || [])].sort((a,b) => a.day - b.day)){ s += +l.amount; if (s >= g.target) return l.day; } return null; };
 const areaStyle = a => `--area:var(${(AREAS[a] || AREAS.outros).v})`;
 const areaLabel = a => (AREAS[a] || AREAS.outros).label;
@@ -203,13 +196,13 @@ const sortGoals = list => list.sort((a, b) => (a.created || 0) - (b.created || 0
 function renderMetas(){
   const W = WEEKS(), cw = curWeek() + 1, t = todayIdx();
   if (selWeek > W.length) selWeek = W.length;
-  const label = t >= 1 && t <= monthInfo().days ? dateLong(t) : `${MONTHS[S.m]} ${S.y}`;
+  const label = t < FIRST ? `começa ${dateLong(FIRST)}` : t > LAST ? "dezembro 2026 · encerrado" : dateLong(t);
   $("m-eyebrow").textContent = label;
   const chips = $("wk-chips"); chips.innerHTML = "";
   W.forEach(([a, b], i) => {
     const w = i + 1, btn = document.createElement("button");
     btn.type = "button"; btn.className = "wchip press" + (w === selWeek ? " on" : "");
-    btn.innerHTML = `<b>Semana ${w}${w === cw && t >= 1 && t <= monthInfo().days ? '<span class="now"></span>' : ""}</b><span>${a}–${b} ${mshort()}</span>`;
+    btn.innerHTML = `<b>Semana ${w}${w === cw && inChallenge(t) ? '<span class="now"></span>' : ""}</b><span>${rangeShort(a, b)}</span>`;
     btn.addEventListener("click", () => { selWeek = w; renderMetas(); });
     chips.appendChild(btn);
   });
@@ -226,7 +219,7 @@ function renderMetas(){
     return `<div class="sumcard" data-o="${keyOf(u)}">${ringSvg(d, list.length)}<div style="min-width:0"><div class="nm">${esc(first(u))}</div><div class="ct num">${list.length ? `${d} de ${list.length} metas` : "sem metas"}</div></div></div>`;
   }).join("") + `<div class="couple-sum sumcard" data-o="c">${avatar(CASAL, 30)}<span class="nm">Nós dois</span><div class="gbar"><i style="width:${cl.length ? cd / cl.length * 100 : 0}%"></i></div><span class="ct num">${cl.length ? `${cd} de ${cl.length}` : "sem metas"}</span></div>`;
   const [a, b] = W[selWeek - 1];
-  $("wk-range").textContent = `${a} a ${b} de ${MONTHS[S.m]}`;
+  $("wk-range").textContent = rangeLong(a, b);
   $("wk-left").textContent = t > b ? "semana encerrada" : t < a ? `começa em ${dateShort(a)}` : (b - t === 0 ? "último dia da semana" : `faltam ${b - t} dia${b - t > 1 ? "s" : ""}`);
 
   const fill = (host, pick, monthly) => {
@@ -256,33 +249,27 @@ function renderMetas(){
   };
   fill($("lists"), wg, false);
   fill($("month-lists"), owner => sortGoals(S.goals.filter(g => g.owner === owner && g.period === "m")), true);
-  $("sig-month").textContent = MONTHS[S.m];
-  $("sig-year").textContent = `de ${S.y}`;
 }
 
 /* ================= CALENDÁRIO ================= */
-let selDay = 1;
+let selDay = FIRST;
 function logsOnDay(d){
   const out = [];
   S.goals.forEach(g => (g.logs || []).forEach(l => { if (l.day === d) out.push({g, l, milestone: isDone(g) && completedOn(g) === d}); }));
   return out.sort((x, y) => ((x.l.by || x.g.owner) === S.uid ? 0 : 1) - ((y.l.by || y.g.owner) === S.uid ? 0 : 1));
 }
 function renderCal(){
-  const t = todayIdx(), days = monthInfo().days;
-  if (selDay > days) selDay = days;
-  $("c-eyebrow").textContent = `${MONTHS[S.m]} ${S.y}`;
+  const t = todayIdx();
   const cal = $("cal"); cal.innerHTML = "";
-  ["D","S","T","Q","Q","S","S"].forEach(d => { const e = document.createElement("div"); e.className = "dow"; e.textContent = d; cal.appendChild(e); });
-  const off = new Date(S.y, S.m, 1).getDay();
-  for (let i = 0; i < off; i++) cal.appendChild(document.createElement("span"));
-  for (let d = 1; d <= days; d++){
+  ["S","T","Q","Q","S","S","D"].forEach(d => { const e = document.createElement("div"); e.className = "dow"; e.textContent = d; cal.appendChild(e); });
+  for (let d = FIRST; d <= LAST; d++){
     const items = logsOnDay(d);
     const keys = new Set(items.map(x => keyOf(x.l.by || x.g.owner)));
     const hg = keys.has("g"), hp = keys.has("p"), ms = items.some(x => x.milestone);
     const b = document.createElement("button"); b.type = "button";
     b.className = "day num press" + (d > t ? " future" : "") + (hg ? " has-g" : "") + (hp ? " has-p" : "") + (d === t ? " today" : "") + (d === selDay ? " sel" : "");
-    b.innerHTML = `${d}<span class="dots">${hg ? '<i class="g"></i>' : ""}${hp ? '<i class="p"></i>' : ""}</span>${ms ? '<span class="star"><svg viewBox="0 0 24 24"><path d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4l-5.9 3.1 1.2-6.5L2.5 9.4l6.6-.9z"/></svg></span>' : ""}`;
-    b.setAttribute("aria-label", `${d} de ${MONTHS[S.m]}, ${items.length} registro${items.length === 1 ? "" : "s"}`);
+    b.innerHTML = `${dayNum(d)}${d === FIRST ? '<span class="mo">nov</span>' : ""}<span class="dots">${hg ? '<i class="g"></i>' : ""}${hp ? '<i class="p"></i>' : ""}</span>${ms ? '<span class="star"><svg viewBox="0 0 24 24"><path d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4l-5.9 3.1 1.2-6.5L2.5 9.4l6.6-.9z"/></svg></span>' : ""}`;
+    b.setAttribute("aria-label", `${dayNum(d)} de ${monName(d)}, ${items.length} registro${items.length === 1 ? "" : "s"}`);
     b.addEventListener("click", () => {
       selDay = d; renderCal();
       [...$("agenda").children].forEach((c, i) => anim(c, [{opacity: 0, transform: "translateY(10px)"}, {opacity: 1, transform: "none"}], SOFT, {delay: reduce ? 0 : i * 35, fill: "backwards"}));
@@ -290,7 +277,7 @@ function renderCal(){
     cal.appendChild(b);
   }
   const items = logsOnDay(selDay);
-  $("ag-title").textContent = (selDay === t ? "hoje, " : "") + `${selDay} de ${MONTHS[S.m]}`;
+  $("ag-title").textContent = (selDay === t ? "hoje, " : "") + `${dayNum(selDay)} de ${monName(selDay)}`;
   $("ag-count").textContent = items.length ? `${items.length} registro${items.length > 1 ? "s" : ""}` : DOWL[dateOf(selDay).getDay()];
   const ag = $("agenda");
   if (!items.length){ ag.innerHTML = `<div class="nothing">${selDay > t ? "Esse dia ainda não chegou." : "Nada registrado neste dia."}</div>`; return; }
@@ -300,9 +287,8 @@ function renderCal(){
 /* ================= ANÁLISE ================= */
 const startedGoals = owner => S.goals.filter(g => g.owner === owner && range(g)[0] <= todayIdx());
 function activeDays(uid){ const s = new Set(); S.goals.forEach(g => (g.logs || []).forEach(l => { if ((l.by || g.owner) === uid) s.add(l.day); })); return s; }
-function bestRun(set){ let best = 0, run = 0; for (let d = 1; d <= 31; d++){ if (set.has(d)){ run++; best = Math.max(best, run); } else run = 0; } return best; }
+function bestRun(set){ let best = 0, run = 0; for (let d = FIRST; d <= LAST; d++){ if (set.has(d)){ run++; best = Math.max(best, run); } else run = 0; } return best; }
 function renderAna(){
-  $("a-eyebrow").textContent = `análise de ${MONTHS[S.m]}`;
   const pu = partnerUid(), people = [S.uid, ...(pu ? [pu] : [])];
   $("a-duo").innerHTML = [S.uid, pu || "__partner"].map(u => {
     const gs = u === "__partner" ? [] : startedGoals(u), d = gs.filter(isDone).length, days = u === "__partner" ? new Set() : activeDays(u);
@@ -358,9 +344,9 @@ function renderAna(){
       rows.map(([k, v]) => `<div class="unit"><span class="k">${label[k] || esc(k)}</span><span class="vg num">${fmtT(v.g, v.unit)}</span><span class="vp num">${fmtT(v.p, v.unit)}</span></div>`).join("")
     : `<div class="nothing">Os totais aparecem quando vocês registrarem páginas, km, horas ou valores.</div>`;
 
-  let bestDay = 0, bestN = 0; for (let d = 1; d <= Math.min(t, monthInfo().days); d++){ const n = logsOnDay(d).length; if (n > bestN){ bestN = n; bestDay = d; } }
+  let bestDay = FIRST, bestN = 0; for (let d = FIRST; d <= Math.min(t, LAST); d++){ const n = logsOnDay(d).length; if (n > bestN){ bestN = n; bestDay = d; } }
   const runs = people.map(u => `${esc(first(u))} ${bestRun(activeDays(u))}`).join(", ");
-  $("a-high").innerHTML = bestDay
+  $("a-high").innerHTML = bestN
     ? `<span class="ic">🏅</span><p><b>${dateLong(bestDay)} foi o dia mais ativo</b>${bestN} registro${bestN > 1 ? "s" : ""} no dia. Maior sequência de dias ativos: ${runs}.</p>`
     : `<span class="ic">🏅</span><p><b>Os destaques aparecem aqui</b>Assim que vocês registrarem as primeiras metas.</p>`;
 
@@ -393,18 +379,6 @@ function renderAll(){
   requestAnimationFrame(() => { renderQueued = false; if (!S.uid) return; renderMetas(); renderCal(); renderAna(); renderNames(); });
 }
 function renderNow(){ renderQueued = false; if (!S.uid) return; renderMetas(); renderCal(); renderAna(); renderNames(); }
-
-/* ================= month navigation ================= */
-function setMonth(delta){
-  let m = S.m + delta, y = S.y;
-  if (m < 0){ m = 11; y--; } if (m > 11){ m = 0; y++; }
-  S.y = y; S.m = m;
-  selWeek = curWeek() + 1;
-  const t = todayIdx(); selDay = t >= 1 && t <= monthInfo().days ? t : 1;
-  subscribeGoals(); renderNow();
-}
-document.querySelectorAll(".m-prev").forEach(b => b.addEventListener("click", () => setMonth(-1)));
-document.querySelectorAll(".m-next").forEach(b => b.addEventListener("click", () => setMonth(1)));
 
 /* ================= sheet ================= */
 const sheet = $("sheet"), scrim = $("scrim"), screens = $("screens");
@@ -463,7 +437,7 @@ function bindDrag(){
 function openLog(id){
   const g = localGoal(id); if (!g || !canEdit(g)) return;
   const [a, b] = range(g), t = todayIdx();
-  const last = Math.min(b, t), firstDay = g.period === "m" ? Math.max(1, last - 9) : a;
+  const last = Math.min(b, t), firstDay = g.period === "m" ? Math.max(FIRST, last - 9) : a;
   if (last < a){ toast("Esse período ainda não começou"); return; }
   const remaining = Math.max(0, g.target - sum(g));
   let amount = g.unit === "vezes" || g.target === 1 ? 1 : remaining || 1;
@@ -478,7 +452,7 @@ function openLog(id){
   const days = body.querySelector("#days");
   for (let d = firstDay; d <= last; d++){
     const c = document.createElement("button"); c.type = "button"; c.className = "dchip" + (d === day ? " on" : ""); c.dataset.o = keyOf(g.owner);
-    c.innerHTML = `<span>${d === t ? "hoje" : DOW[dateOf(d).getDay()]}</span><b class="num">${d}</b>`;
+    c.innerHTML = `<span>${d === t ? "hoje" : DOW[dateOf(d).getDay()]}</span><b class="num">${dayNum(d)}</b>`;
     c.addEventListener("click", () => { day = d; days.querySelectorAll(".dchip").forEach(x => x.classList.toggle("on", x === c)); anim(c, [{transform: "scale(.85)"}, {transform: "none"}], BOUNCY); });
     days.appendChild(c);
   }
@@ -537,7 +511,7 @@ function openDetail(id){
     <div class="fld"><span class="fl">Registros</span>${logs.length ? `<div class="dlogs">${logs.map(l => `<div class="dlog"><div class="col"><div class="d">${dateLong(l.day)}</div><div class="w">${esc(fmtAmt(+l.amount, g.unit))}${l.note ? ` <i>· ${esc(l.note)}</i>` : ""}${g.owner === CASAL && l.by ? ` <span class="by">por ${esc(first(l.by))}</span>` : ""}</div></div>${g.owner === S.uid || (g.owner === CASAL && l.by === S.uid) ? `<button class="x" type="button" data-l="${esc(l.id)}" aria-label="Remover registro"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>` : ""}</div>`).join("")}</div>` : `<div class="nothing">Nenhum registro ainda.</div>`}</div>
     ${mine && !done && !future ? `<button class="cta col" type="button" id="d-log">registrar progresso</button>` : ""}
     ${mine ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><button class="ghost" type="button" id="d-edit">editar</button><button class="ghost danger" type="button" id="d-del">excluir</button></div>` : `<p class="readonly-note">Só ${esc(first(g.owner))} pode registrar ou mudar esta meta.</p>`}`;
-  openSheet(keyOf(g.owner), `<div class="eyebrow">${esc(name(g.owner))} · ${g.period === "m" ? "meta do mês" : `semana ${g.week} · ${a}–${b} ${mshort()}`}</div><h2>${esc(g.title)}</h2>`, body);
+  openSheet(keyOf(g.owner), `<div class="eyebrow">${esc(name(g.owner))} · ${g.period === "m" ? "meta do mês" : `semana ${g.week} · ${rangeShort(a, b)}`}</div><h2>${esc(g.title)}</h2>`, body);
   body.querySelectorAll(".x").forEach(x => x.addEventListener("click", () => {
     const log = (g.logs || []).find(l => l.id === x.dataset.l); if (!log) return;
     g.logs = g.logs.filter(l => l !== log);
@@ -564,7 +538,7 @@ function openForm(g, preset = {}){
   const f = g ? {...g} : {owner: preset.owner === CASAL ? CASAL : S.uid, title: "", area: "saude", period: preset.period || "w", week: Math.max(selWeek, curWeek() + 1), target: 1, unit: "vezes"};
   if (f.week > W.length) f.week = W.length;
   const body = document.createElement("div"); body.style.cssText = "display:flex;flex-direction:column;gap:18px";
-  const weekOpts = W.map(([a, b], i) => ({w: i + 1, label: `Sem ${i + 1}`, sub: `${a}–${b}`})).filter(o => W[o.w - 1][1] >= t || o.w === f.week);
+  const weekOpts = W.map(([a, b], i) => ({w: i + 1, label: `Sem ${i + 1}`, sub: a === FIRST ? `${dayNum(a)}/11–${b}/12` : `${a}–${b}`})).filter(o => W[o.w - 1][1] >= t || o.w === f.week);
   body.innerHTML = `
     <div class="fld"><label for="f-title">O que vai fazer?</label><input class="tinput" id="f-title" maxlength="40" placeholder="Ex.: ler 50 páginas" value="${esc(f.title)}"><div class="ferr" id="f-err"></div></div>
     <div class="fld"><span class="fl">De quem é a meta?</span><div class="who-pick" id="f-who">${[S.uid, CASAL].map(o => `<button type="button" data-o="${keyOf(o)}" data-owner="${o}">${avatar(o, 28)}${o === CASAL ? "Do casal" : "Minha"}</button>`).join("")}</div></div>
@@ -572,7 +546,7 @@ function openForm(g, preset = {}){
     <div class="fld"><span class="fl">Quanto?</span><div class="amt"><button type="button" id="t-minus" aria-label="Menos">−</button><input id="f-target" inputmode="decimal" value="${fmtN(f.target)}"><button type="button" id="t-plus" aria-label="Mais">+</button></div><div class="opts" id="f-unit">${UNITS.map(u => `<button type="button" class="opt" data-u="${u}">${u}</button>`).join("")}</div></div>
     <div class="fld"><span class="fl">Área</span><div class="opts" id="f-area">${Object.entries(AREAS).map(([k, a]) => `<button type="button" class="opt area-o" data-a="${k}" style="${areaStyle(k)}">${a.label}</button>`).join("")}</div></div>
     <button class="cta col" type="button" id="f-save">${editing ? "salvar alterações" : "criar meta"}</button>`;
-  openSheet(keyOf(f.owner), `<div class="eyebrow">${editing ? "editar meta" : `nova meta · ${MONTHS[S.m]}`}</div><h2>${editing ? esc(g.title) : "o que vem <em>aí</em>?"}</h2>`, body);
+  openSheet(keyOf(f.owner), `<div class="eyebrow">${editing ? "editar meta" : "nova meta · dezembro"}</div><h2>${editing ? esc(g.title) : "o que vem <em>aí</em>?"}</h2>`, body);
   const paint = () => {
     sheet.dataset.o = keyOf(f.owner);
     body.querySelectorAll("#f-who button").forEach(b => b.classList.toggle("on", b.dataset.owner === f.owner));
@@ -782,7 +756,7 @@ function celebrate(owner, w){
     $("cel-title").innerHTML = `semana ${w} <em>a dois</em>`;
     $("cel-text").textContent = "Vocês fecharam todas as metas do casal nesta semana. Juntos rende mais.";
   } else {
-    $("cel-title").innerHTML = last ? `${MONTHS[S.m]} <em>fechado</em>` : `semana ${w} <em>fechada</em>`;
+    $("cel-title").innerHTML = last ? `dezembro <em>fechado</em>` : `semana ${w} <em>fechada</em>`;
     const msg = WEEK_MSG[Math.min(w, 5) - 1];
     const pu = partnerUid();
     const theirs = pu ? S.goals.filter(x => x.owner === pu && x.period === "w" && x.week === w) : [];
@@ -905,7 +879,7 @@ function showLogin(){
 }
 function enterApp(){
   boot.hidden = true;
-  const t = todayIdx(); selWeek = curWeek() + 1; selDay = t >= 1 && t <= monthInfo().days ? t : 1;
+  const t = todayIdx(); selWeek = curWeek() + 1; selDay = inChallenge(t) ? t : FIRST;
   tabbar.hidden = false;
   if (!login.hidden){
     login.animate([{opacity: 1, transform: "none"}, {opacity: 0, transform: "scale(1.04)"}], {duration: reduce ? 1 : 320, easing: "ease-in", fill: "forwards"})

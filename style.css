@@ -357,9 +357,7 @@ canvas.confetti{position:absolute;inset:0;width:100%;height:100%;z-index:71;poin
 html,body{overscroll-behavior:none}
 @media (min-width:600px){body{background:var(--sunk)} .device{box-shadow:0 0 0 1px var(--hair)}}
 .boot{position:absolute;inset:0;z-index:100;display:grid;place-items:center;background:var(--bg);color:var(--ink-3)}
-.mnav{display:flex;align-items:center;gap:8px}
-.mnav button{width:28px;height:28px;border-radius:50%;background:var(--sunk);color:var(--ink-2);display:grid;place-items:center;font-size:16px;line-height:1}
-.mnav button:active{transform:scale(.9)}
+.day .mo{font-size:9.5px;font-weight:600;line-height:1;margin-top:-3px;opacity:.75}
 .deco.empty{display:none}
 #v-ana.no-photo .hero{display:none}
 #v-ana.no-photo .pad{padding-top:calc(var(--sat) + 22px)}
